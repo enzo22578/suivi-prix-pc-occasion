@@ -21,8 +21,8 @@ const SEARCHES = [
   { category: "cpu", model: "Core i5-14600KF", query: "Intel Core i5 14600KF" }
 ];
 const CONDITIONS = [
-  { key: "used", ebayFilter: "USED", label: "Occasion" },
-  { key: "new", ebayFilter: "NEW", label: "Neuf" }
+  { key: "used", ebayFilter: "USED" },
+  { key: "new", ebayFilter: "NEW" }
 ];
 
 const today = new Date().toISOString().slice(0, 10);
@@ -32,8 +32,8 @@ if (!process.env.EBAY_CLIENT_ID || !process.env.EBAY_CLIENT_SECRET) {
   current.status = "needs_credentials";
   current.message = "Ajoutez EBAY_CLIENT_ID et EBAY_CLIENT_SECRET dans Settings > Secrets and variables > Actions.";
   await writeFile(DATA_FILE, `${JSON.stringify(current, null, 2)}\n`);
-  console.log("eBay collection skipped: API credentials are not configured.");
-  process.exit(0);
+  console.error("eBay collection cannot run until EBAY_CLIENT_ID and EBAY_CLIENT_SECRET are configured.");
+  process.exit(1);
 }
 
 async function getAccessToken() {
