@@ -4,11 +4,11 @@ Tableau de bord français pour suivre la RAM, les cartes mères, les GPU et les 
 
 ## Mise en ligne
 
-Le dépôt doit être public. Dans **Settings → Pages**, choisissez **GitHub Actions** comme source de déploiement. Le workflow `Deploy site to GitHub Pages` publie ensuite le site à :
+Le dépôt doit être public. Le workflow `Deploy site to GitHub Pages` tente d’activer Pages automatiquement et publie le site à :
 
 `https://enzo22578.github.io/suivi-prix-pc-occasion/`
 
-Le workflow de déploiement se lance à chaque mise à jour de `main`. Si Pages n’est pas encore configuré, le premier déploiement échouera jusqu’à ce que sa source soit réglée sur **GitHub Actions**.
+Le workflow se lance à chaque mise à jour de `main`. Si l’activation automatique est refusée, choisissez **GitHub Actions** comme source dans **Settings → Pages**, puis relancez le workflow.
 
 ## Activer la collecte eBay
 
