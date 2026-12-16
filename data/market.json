@@ -1,6 +1,6 @@
 {
   "status": "needs_credentials",
-  "message": "Ajoutez une fois les clés API officielles eBay dans les secrets GitHub Actions pour activer le relevé quotidien du neuf et de l’occasion.",
+  "message": "Ajoutez EBAY_CLIENT_ID et EBAY_CLIENT_SECRET dans Settings > Secrets and variables > Actions.",
   "updatedAt": null,
   "listings": [],
   "observations": []
