@@ -12,6 +12,7 @@ const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR
 let offers = loadOffers();
 let activeCategory = "all";
 let rangeDays = 90;
+let marketFeed = { status: "loading", message: "", updatedAt: null, listings: [], observations: [] };
 
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
@@ -97,7 +98,17 @@ function renderChart(filtered) {
   const end = Date.now();
   const start = end - rangeDays * DAY;
   const seriesMap = new Map();
-  filtered.forEach((offer) => {
+  const marketObservations = marketFeed.observations
+    .filter((point) =>
+      point.date && Object.hasOwn(CATEGORIES, point.category) &&
+      Number.isFinite(Number(point.medianPrice)) && Number(point.medianPrice) > 0 &&
+      new Date(`${point.date}T12:00:00`).getTime() >= start &&
+      new Date(`${point.date}T12:00:00`).getTime() <= end &&
+      (activeCategory === "all" || point.category === activeCategory) &&
+      (!$("#model-filter").value.trim() || point.model.toLocaleLowerCase("fr").includes($("#model-filter").value.trim().toLocaleLowerCase("fr")))
+    )
+    .map((point) => ({ category: point.category, model: point.model, observedAt: point.date, price: point.medianPrice }));
+  [...filtered, ...marketObservations].forEach((offer) => {
     const key = `${offer.category}|${offer.model.trim().toLocaleLowerCase("fr")}`;
     if (!seriesMap.has(key)) {
       seriesMap.set(key, { name: offer.model, category: offer.category, days: new Map() });
@@ -184,10 +195,53 @@ function renderOffers(filtered) {
   $("#clear-button").hidden = offers.length === 0;
 }
 
+function renderMarket() {
+  const updated = marketFeed.updatedAt && !Number.isNaN(Date.parse(marketFeed.updatedAt))
+    ? new Date(marketFeed.updatedAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })
+    : null;
+  $("#market-updated").textContent = updated ? `Relevé : ${updated}` : "Pas encore de relevé";
+  if (marketFeed.status === "live") {
+    $("#market-status").textContent = `${marketFeed.message || "Annonces publiques récupérées via l’API officielle eBay."} Ces résultats ne représentent pas tout le marché et peuvent expirer.`;
+  } else if (marketFeed.status === "needs_credentials") {
+    $("#market-status").textContent = "Collecte automatique prête pour eBay France, en attente des clés API officielles (EBAY_CLIENT_ID et EBAY_CLIENT_SECRET). Leboncoin ne propose pas de flux public officiel.";
+  } else if (marketFeed.status === "error") {
+    $("#market-status").textContent = marketFeed.message || "La dernière collecte automatique a échoué ; les données précédentes restent affichées.";
+  } else if (marketFeed.status === "loading") {
+    $("#market-status").textContent = "Chargement des données publiques…";
+  } else {
+    $("#market-status").textContent = marketFeed.message || "Le fichier des données du marché n’est pas disponible.";
+  }
+  const query = $("#model-filter").value.trim().toLocaleLowerCase("fr");
+  const listings = marketFeed.listings
+    .filter((item) =>
+      Object.hasOwn(CATEGORIES, item.category) &&
+      Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+      (!query || `${item.model} ${item.title}`.toLocaleLowerCase("fr").includes(query)) &&
+      (activeCategory === "all" || item.category === activeCategory) &&
+      /^https?:$/.test(new URL(item.url).protocol)
+    )
+    .sort((a, b) => Number(a.price) + Number(a.shipping || 0) - Number(b.price) - Number(b.shipping || 0))
+    .slice(0, 8);
+  $("#market-listings").innerHTML = listings.map((item) => {
+    const shipping = item.shipping !== null && item.shipping !== undefined && Number.isFinite(Number(item.shipping))
+      ? ` · livraison ${money.format(Number(item.shipping))}`
+      : "";
+    return `<article class="market-listing">
+      <div class="market-listing-info">
+        <div class="market-listing-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+        <div class="market-listing-meta">${escapeHtml(CATEGORIES[item.category].label)} · ${escapeHtml(item.model)} · ${escapeHtml(item.condition || "État non précisé")}${shipping}</div>
+      </div>
+      <span class="market-listing-price">${money.format(Number(item.price))}</span>
+      <a class="market-listing-link" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer" aria-label="Ouvrir cette annonce eBay">↗</a>
+    </article>`;
+  }).join("");
+}
+
 function updateSearchLink() {
   const query = $("#model-filter").value.trim() ||
     (activeCategory === "all" ? "composant PC occasion" : `${CATEGORIES[activeCategory].label} occasion`);
   $("#search-link").href = `https://www.leboncoin.fr/recherche?text=${encodeURIComponent(query)}`;
+  $("#ebay-search-link").href = `https://www.ebay.fr/sch/i.html?_nkw=${encodeURIComponent(query)}`;
 }
 
 function render() {
@@ -195,7 +249,47 @@ function render() {
   updateMetrics(filtered);
   renderChart(filtered);
   renderOffers(filtered);
+  renderMarket();
   updateSearchLink();
+}
+
+async function loadMarketFeed() {
+  try {
+    const response = await fetch("data/market.json", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const safeUrl = (value) => {
+      try {
+        return ["http:", "https:"].includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    };
+    marketFeed = {
+      status: ["live", "needs_credentials", "error"].includes(data.status) ? data.status : "unavailable",
+      message: typeof data.message === "string" ? data.message : "",
+      updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : null,
+      listings: Array.isArray(data.listings) ? data.listings.filter((item) =>
+        item && Object.hasOwn(CATEGORIES, item.category) && typeof item.model === "string" &&
+        typeof item.title === "string" && Number.isFinite(Number(item.price)) &&
+        Number(item.price) > 0 && typeof item.url === "string" && safeUrl(item.url)
+      ) : [],
+      observations: Array.isArray(data.observations) ? data.observations.filter((point) =>
+        point && Object.hasOwn(CATEGORIES, point.category) && typeof point.model === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(point.date) &&
+        Number.isFinite(Number(point.medianPrice)) && Number(point.medianPrice) > 0
+      ) : []
+    };
+  } catch (error) {
+    marketFeed = {
+      status: "unavailable",
+      message: `Impossible de charger le relevé automatique (${error.message}).`,
+      updatedAt: null,
+      listings: [],
+      observations: []
+    };
+  }
+  render();
 }
 
 $("#offer-form").addEventListener("submit", (event) => {
@@ -282,3 +376,4 @@ const localToday = new Date();
 localToday.setMinutes(localToday.getMinutes() - localToday.getTimezoneOffset());
 $("#observed-at").value = localToday.toISOString().slice(0, 10);
 render();
+loadMarketFeed();

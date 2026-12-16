@@ -1,17 +1,29 @@
 # Repère PC — suivi des prix d’occasion
 
-Petit tableau de bord en français pour comparer et suivre les prix de RAM, cartes mères, GPU et CPU d’occasion.
+Tableau de bord français pour suivre la RAM, les cartes mères, les GPU et les CPU d’occasion. Le site affiche des relevés locaux et peut agréger automatiquement des annonces publiques d’eBay France.
 
-## Utilisation
+## Mise en ligne
 
-Ouvrir `index.html` dans un navigateur. Ajoutez des annonces avec leur prix, leur modèle, leur date d’observation et leur lien. Les données saisies restent dans le stockage local du navigateur (`localStorage`) ; elles ne sont ni envoyées à un serveur ni partagées entre appareils.
+Le dépôt doit être public. Dans **Settings → Pages**, choisissez **GitHub Actions** comme source de déploiement. Le workflow `Deploy site to GitHub Pages` publie ensuite le site à :
 
-Le tableau de bord affiche les annonces saisies, les prix les plus bas et les médianes observées. Les courbes agrègent les prix par modèle et par jour d’observation. Les liens de recherche ouvrent Leboncoin dans un nouvel onglet.
+`https://enzo22578.github.io/suivi-prix-pc-occasion/`
 
-## À propos de la précision
+Le workflow de déploiement se lance à chaque mise à jour de `main`. Si Pages n’est pas encore configuré, le premier déploiement échouera jusqu’à ce que sa source soit réglée sur **GitHub Actions**.
 
-Leboncoin ne fournit pas ici de flux officiel de prix. Le site ne collecte donc pas automatiquement ses annonces et n’invente pas d’historique : les chiffres et les courbes reflètent uniquement les relevés ajoutés par l’utilisateur. Vérifiez l’état, la compatibilité, les frais de livraison et la disponibilité auprès du vendeur avant un achat. Pour comparer des prix plus fiables, relevez plusieurs annonces comparables sur plusieurs jours.
+## Activer la collecte eBay
+
+1. Créez des identifiants d’application dans le programme développeur eBay.
+2. Dans **Settings → Secrets and variables → Actions**, ajoutez `EBAY_CLIENT_ID` et `EBAY_CLIENT_SECRET`.
+3. Lancez **Actions → Collect used-market prices → Run workflow**, ou attendez la collecte quotidienne.
+
+Le collecteur utilise l’API officielle Browse d’eBay France pour relever des annonces d’occasion à prix fixe : kits RAM 32 Go DDR4/DDR5, cartes mères B550/B650, RTX 3060, RX 6700 XT, Ryzen 5 5600 et Core i5-12400F. Il conserve les annonces actives et la médiane quotidienne pendant un an. Les relevés historiques commencent à la première collecte : aucune évolution antérieure n’est inventée.
+
+## Limites des sources et précision
+
+Les prix eBay ne représentent pas tout le marché français. La collecte ne couvre ni les annonces Leboncoin ni les ventes finalisées : Leboncoin ne fournit pas de flux public officiel pour cette application. Un bouton ouvre ses résultats de recherche, mais ces annonces ne sont pas incluses automatiquement dans les courbes. L’état d’une annonce, la livraison et sa disponibilité doivent être vérifiés avant achat.
+
+Les relevés ajoutés manuellement sont enregistrés dans le stockage local du navigateur et ne sont pas partagés entre appareils. Les données eBay publiées sont visibles par tous les visiteurs du site.
 
 ## Lancer en local
 
-Aucune dépendance ni compilation n’est nécessaire : ouvrez simplement `index.html` dans un navigateur moderne.
+Le site utilise `fetch` pour lire `data/market.json` : servez le dossier avec un serveur HTTP local, par exemple `python3 -m http.server 8000`, puis ouvrez `http://localhost:8000`. Le collecteur utilise uniquement Node.js (version 20 ou ultérieure) et aucune dépendance externe.

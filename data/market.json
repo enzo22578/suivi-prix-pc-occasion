@@ -1,0 +1,7 @@
+{
+  "status": "needs_credentials",
+  "message": "Ajoutez EBAY_CLIENT_ID et EBAY_CLIENT_SECRET dans Settings > Secrets and variables > Actions.",
+  "updatedAt": null,
+  "listings": [],
+  "observations": []
+}
