@@ -59,9 +59,9 @@
 
         <section class="metrics" aria-label="Résumé des annonces">
           <article class="metric-card">
-            <div class="metric-top"><span>MES RELEVÉS</span><span class="metric-icon icon-green">↗</span></div>
+            <div class="metric-top"><span>ANNONCES DU MARCHÉ</span><span class="metric-icon icon-green">↗</span></div>
             <div id="metric-count" class="metric-value">0</div>
-            <div class="metric-caption">enregistrés sur cet appareil</div>
+            <div class="metric-caption">annonces actives + relevés personnels</div>
           </article>
           <article class="metric-card">
             <div class="metric-top"><span>PRIX LE PLUS BAS</span><span class="metric-icon icon-orange">↓</span></div>
@@ -71,7 +71,7 @@
           <article class="metric-card">
             <div class="metric-top"><span>PRIX MÉDIAN</span><span class="metric-icon icon-blue">⌁</span></div>
             <div id="metric-median" class="metric-value">—</div>
-            <div class="metric-caption">sur la sélection affichée</div>
+            <div class="metric-caption">sur les annonces visibles</div>
           </article>
         </section>
 
@@ -97,6 +97,7 @@
               <button type="button" data-range="30" aria-pressed="false">30 jours</button>
               <button type="button" data-range="90" aria-pressed="true">90 jours</button>
               <button type="button" data-range="365" aria-pressed="false">1 an</button>
+              <button type="button" data-range="730" aria-pressed="false">2 ans</button>
             </div>
           </div>
           <div class="filter-row">
@@ -107,13 +108,18 @@
               <button type="button" data-category="gpu">GPU</button>
               <button type="button" data-category="cpu">CPU</button>
             </div>
+            <div id="condition-filters" class="condition-filters" role="group" aria-label="Filtrer par état du marché">
+              <button type="button" data-condition="all" aria-pressed="true">Neuf + occasion</button>
+              <button type="button" data-condition="new" aria-pressed="false">Neuf</button>
+              <button type="button" data-condition="used" aria-pressed="false">Occasion</button>
+            </div>
             <label class="chart-search"><span aria-hidden="true">⌕</span><input id="model-filter" type="search" placeholder="Rechercher un modèle" aria-label="Rechercher un modèle"></label>
           </div>
           <div class="chart-wrap">
             <svg id="price-chart" role="img" aria-label="Graphique des prix observés" viewBox="0 0 900 300" preserveAspectRatio="none"></svg>
           </div>
           <div id="chart-legend" class="chart-legend"></div>
-          <div class="chart-footnote"><span class="footnote-dot"></span> Médiane quotidienne des relevés locaux et des annonces eBay · frais de livraison parfois exclus</div>
+          <div class="chart-footnote"><span class="footnote-dot"></span> Médiane quotidienne du neuf et de l’occasion, sur deux ans de relevés automatiques · historique depuis la première collecte</div>
         </section>
 
         <section id="offers" class="lower-grid">
@@ -161,7 +167,7 @@
 
           <article class="list-card offer-list-card">
             <div class="section-heading">
-              <div><p class="eyebrow">VOTRE SÉLECTION</p><h2>Les moins chères</h2></div>
+              <div><p class="eyebrow">AJOUTS PERSONNELS</p><h2>Mes relevés</h2></div>
               <span id="selection-count" class="selection-count">0 annonce</span>
             </div>
             <div class="list-controls">

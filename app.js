@@ -7,10 +7,16 @@ const CATEGORIES = {
   gpu: { label: "GPU", color: "#88b8ee" },
   cpu: { label: "CPU", color: "#d49be8" }
 };
+const SERIES_COLORS = [
+  "#b7ee78", "#e5a56b", "#88b8ee", "#d49be8", "#ed818d", "#5fcab9",
+  "#ecc967", "#8d9af3", "#f39862", "#7ebc8d", "#c68be0", "#71c6e8",
+  "#d1a96c", "#e47ba9", "#a4c86c", "#84a5dc"
+];
 const DAY = 24 * 60 * 60 * 1000;
 const money = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
 let offers = loadOffers();
 let activeCategory = "all";
+let activeCondition = "all";
 let rangeDays = 90;
 let marketFeed = { status: "loading", message: "", updatedAt: null, listings: [], observations: [] };
 
@@ -71,20 +77,26 @@ function median(values) {
 }
 
 function updateMetrics(filtered) {
-  $("#metric-count").textContent = String(filtered.length);
+  const activeListings = visibleMarketListings();
+  const marketPrices = activeListings.map((item) => Number(item.price));
+  const allPrices = [...filtered.map((offer) => Number(offer.price)), ...marketPrices];
+  $("#metric-count").textContent = String(activeListings.length + filtered.length);
   $("#nav-count").textContent = String(offers.length);
   $("#selection-count").textContent = `${filtered.length} annonce${filtered.length > 1 ? "s" : ""}`;
-  if (!filtered.length) {
+  if (!allPrices.length) {
     $("#metric-lowest").textContent = "—";
-    $("#metric-lowest-caption").textContent = "aucun relevé sur cette sélection";
+    $("#metric-lowest-caption").textContent = "aucune annonce pour cette sélection";
     $("#metric-median").textContent = "—";
     return;
   }
-  const prices = filtered.map((offer) => Number(offer.price));
-  const lowest = filtered.reduce((best, offer) => Number(offer.price) < Number(best.price) ? offer : best);
-  $("#metric-lowest").textContent = money.format(Number(lowest.price));
-  $("#metric-lowest-caption").textContent = `${lowest.model} · annonce saisie`;
-  $("#metric-median").textContent = money.format(median(prices));
+  const lowestPrice = Math.min(...allPrices);
+  const lowestMarket = activeListings.find((item) => Number(item.price) === lowestPrice);
+  const lowestOffer = filtered.find((offer) => Number(offer.price) === lowestPrice);
+  $("#metric-lowest").textContent = money.format(lowestPrice);
+  $("#metric-lowest-caption").textContent = lowestMarket
+    ? `${lowestMarket.model} · eBay ${lowestMarket.marketCondition === "new" ? "neuf" : "occasion"}`
+    : `${lowestOffer.model} · relevé personnel`;
+  $("#metric-median").textContent = money.format(median(allPrices));
 }
 
 function renderChart(filtered) {
@@ -105,25 +117,40 @@ function renderChart(filtered) {
       new Date(`${point.date}T12:00:00`).getTime() >= start &&
       new Date(`${point.date}T12:00:00`).getTime() <= end &&
       (activeCategory === "all" || point.category === activeCategory) &&
+      (activeCondition === "all" || point.marketCondition === activeCondition) &&
       (!$("#model-filter").value.trim() || point.model.toLocaleLowerCase("fr").includes($("#model-filter").value.trim().toLocaleLowerCase("fr")))
     )
-    .map((point) => ({ category: point.category, model: point.model, observedAt: point.date, price: point.medianPrice }));
+    .map((point) => ({
+      category: point.category,
+      model: point.model,
+      observedAt: point.date,
+      price: point.medianPrice,
+      marketCondition: point.marketCondition || "used"
+    }));
   [...filtered, ...marketObservations].forEach((offer) => {
-    const key = `${offer.category}|${offer.model.trim().toLocaleLowerCase("fr")}`;
+    const marketCondition = offer.marketCondition || "manual";
+    if (activeCondition !== "all" && marketCondition === "manual") return;
+    const key = `${offer.category}|${offer.model.trim().toLocaleLowerCase("fr")}|${marketCondition}`;
     if (!seriesMap.has(key)) {
-      seriesMap.set(key, { name: offer.model, category: offer.category, days: new Map() });
+      seriesMap.set(key, { name: offer.model, category: offer.category, marketCondition, days: new Map() });
     }
     const series = seriesMap.get(key);
     const day = offer.observedAt;
     if (!series.days.has(day)) series.days.set(day, []);
     series.days.get(day).push(Number(offer.price));
   });
-  const series = [...seriesMap.values()].slice(0, 8).map((item) => ({
-    ...item,
-    points: [...item.days.entries()]
-      .map(([date, prices]) => ({ date, value: median(prices) }))
-      .sort((a, b) => a.date.localeCompare(b.date))
-  }));
+  const colorByModel = new Map();
+  const series = [...seriesMap.values()].map((item) => {
+    const modelKey = `${item.category}|${item.name.toLocaleLowerCase("fr")}`;
+    if (!colorByModel.has(modelKey)) colorByModel.set(modelKey, SERIES_COLORS[colorByModel.size % SERIES_COLORS.length]);
+    return {
+      ...item,
+      color: colorByModel.get(modelKey),
+      points: [...item.days.entries()]
+        .map(([date, prices]) => ({ date, value: median(prices) }))
+        .sort((a, b) => a.date.localeCompare(b.date))
+    };
+  });
   const allValues = series.flatMap((item) => item.points.map((point) => point.value));
   const minData = allValues.length ? Math.min(...allValues) : 0;
   const maxData = allValues.length ? Math.max(...allValues) : 100;
@@ -147,16 +174,18 @@ function renderChart(filtered) {
     parts.push(`<text x="${position}" y="${height - 9}" fill="#829080" text-anchor="${index === 0 ? "start" : index === 4 ? "end" : "middle"}" font-size="9" font-family="DM Mono, monospace">${date.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}</text>`);
   }
   if (series.length) {
-    series.forEach((item, index) => {
-      const color = CATEGORIES[item.category].color;
+    series.forEach((item) => {
+      const color = item.color;
       const coordinates = item.points.map((point) => `${x(point.date)},${y(point.value)}`);
+      const dash = item.marketCondition === "used" ? ' stroke-dasharray="5 4"' : "";
       if (coordinates.length > 1) {
-        parts.push(`<polyline points="${coordinates.join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>`);
+        parts.push(`<polyline points="${coordinates.join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"${dash}/>`);
       }
       item.points.forEach((point) => {
         const cx = x(point.date);
         const cy = y(point.value);
-        const title = `${item.name} · ${money.format(point.value)} · ${point.date}`;
+        const conditionLabel = item.marketCondition === "new" ? "neuf" : item.marketCondition === "used" ? "occasion" : "relevé";
+        const title = `${item.name} · ${conditionLabel} · ${money.format(point.value)} · ${point.date}`;
         parts.push(`<circle cx="${cx}" cy="${cy}" r="4" fill="${color}" stroke="#171d18" stroke-width="2"><title>${escapeHtml(title)}</title></circle>`);
       });
     });
@@ -165,10 +194,14 @@ function renderChart(filtered) {
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("aria-label", series.length
     ? `Prix observés sur ${rangeDays} jours pour ${series.length} modèle${series.length > 1 ? "s" : ""}.`
-    : "Aucune annonce à tracer pour cette sélection. Ajoutez un relevé pour afficher les prix.");
-  legend.innerHTML = series.map((item) => `<span class="legend-item"><span class="legend-swatch" style="background:${CATEGORIES[item.category].color}"></span>${escapeHtml(item.name)}</span>`).join("");
+    : "Aucun historique disponible pour cette sélection et cette période.");
+  legend.innerHTML = series.map((item) => {
+    const conditionLabel = item.marketCondition === "new" ? "neuf" : item.marketCondition === "used" ? "occasion" : "relevé";
+    const lineStyle = item.marketCondition === "used" ? "dashed" : "solid";
+    return `<span class="legend-item"><span class="legend-swatch ${lineStyle}" style="border-color:${item.color}"></span>${escapeHtml(item.name)} · ${conditionLabel}</span>`;
+  }).join("");
   if (!series.length) {
-    parts.push(`<text x="${width / 2}" y="${height / 2}" fill="#829080" text-anchor="middle" font-size="12" font-family="DM Sans, sans-serif">Ajoutez des relevés pour faire apparaître les courbes.</text>`);
+    parts.push(`<text x="${width / 2}" y="${height / 2}" fill="#829080" text-anchor="middle" font-size="12" font-family="DM Sans, sans-serif">L’historique apparaîtra après les premiers relevés quotidiens.</text>`);
     svg.innerHTML = parts.join("");
   }
 }
@@ -203,7 +236,7 @@ function renderMarket() {
   if (marketFeed.status === "live") {
     $("#market-status").textContent = `${marketFeed.message || "Annonces publiques récupérées via l’API officielle eBay."} Ces résultats ne représentent pas tout le marché et peuvent expirer.`;
   } else if (marketFeed.status === "needs_credentials") {
-    $("#market-status").textContent = "Collecte automatique prête pour eBay France, en attente des clés API officielles (EBAY_CLIENT_ID et EBAY_CLIENT_SECRET). Leboncoin ne propose pas de flux public officiel.";
+    $("#market-status").textContent = "Relevé automatique quotidien du neuf et de l’occasion prêt : ajoutez une seule fois les clés API eBay officielles (EBAY_CLIENT_ID et EBAY_CLIENT_SECRET) aux secrets GitHub Actions. Leboncoin ne propose pas de flux public officiel.";
   } else if (marketFeed.status === "error") {
     $("#market-status").textContent = marketFeed.message || "La dernière collecte automatique a échoué ; les données précédentes restent affichées.";
   } else if (marketFeed.status === "loading") {
@@ -212,16 +245,7 @@ function renderMarket() {
     $("#market-status").textContent = marketFeed.message || "Le fichier des données du marché n’est pas disponible.";
   }
   const query = $("#model-filter").value.trim().toLocaleLowerCase("fr");
-  const listings = marketFeed.listings
-    .filter((item) =>
-      Object.hasOwn(CATEGORIES, item.category) &&
-      Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
-      (!query || `${item.model} ${item.title}`.toLocaleLowerCase("fr").includes(query)) &&
-      (activeCategory === "all" || item.category === activeCategory) &&
-      /^https?:$/.test(new URL(item.url).protocol)
-    )
-    .sort((a, b) => Number(a.price) + Number(a.shipping || 0) - Number(b.price) - Number(b.shipping || 0))
-    .slice(0, 8);
+  const listings = visibleMarketListings().slice(0, 8);
   $("#market-listings").innerHTML = listings.map((item) => {
     const shipping = item.shipping !== null && item.shipping !== undefined && Number.isFinite(Number(item.shipping))
       ? ` · livraison ${money.format(Number(item.shipping))}`
@@ -229,12 +253,26 @@ function renderMarket() {
     return `<article class="market-listing">
       <div class="market-listing-info">
         <div class="market-listing-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-        <div class="market-listing-meta">${escapeHtml(CATEGORIES[item.category].label)} · ${escapeHtml(item.model)} · ${escapeHtml(item.condition || "État non précisé")}${shipping}</div>
+        <div class="market-listing-meta">${escapeHtml(CATEGORIES[item.category].label)} · ${escapeHtml(item.model)} · ${item.marketCondition === "new" ? "Neuf" : "Occasion"}${shipping}</div>
       </div>
       <span class="market-listing-price">${money.format(Number(item.price))}</span>
       <a class="market-listing-link" href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer" aria-label="Ouvrir cette annonce eBay">↗</a>
     </article>`;
   }).join("");
+}
+
+function visibleMarketListings() {
+  const query = $("#model-filter").value.trim().toLocaleLowerCase("fr");
+  return marketFeed.listings
+    .filter((item) =>
+      Object.hasOwn(CATEGORIES, item.category) &&
+      Number.isFinite(Number(item.price)) && Number(item.price) > 0 &&
+      (!query || `${item.model} ${item.title}`.toLocaleLowerCase("fr").includes(query)) &&
+      (activeCategory === "all" || item.category === activeCategory) &&
+      (activeCondition === "all" || item.marketCondition === activeCondition) &&
+      /^https?:$/.test(new URL(item.url).protocol)
+    )
+    .sort((a, b) => Number(a.price) + Number(a.shipping || 0) - Number(b.price) - Number(b.shipping || 0));
 }
 
 function updateSearchLink() {
@@ -273,12 +311,12 @@ async function loadMarketFeed() {
         item && Object.hasOwn(CATEGORIES, item.category) && typeof item.model === "string" &&
         typeof item.title === "string" && Number.isFinite(Number(item.price)) &&
         Number(item.price) > 0 && typeof item.url === "string" && safeUrl(item.url)
-      ) : [],
+      ).map((item) => ({ ...item, marketCondition: item.marketCondition === "new" ? "new" : "used" })) : [],
       observations: Array.isArray(data.observations) ? data.observations.filter((point) =>
         point && Object.hasOwn(CATEGORIES, point.category) && typeof point.model === "string" &&
         /^\d{4}-\d{2}-\d{2}$/.test(point.date) &&
         Number.isFinite(Number(point.medianPrice)) && Number(point.medianPrice) > 0
-      ) : []
+      ).map((point) => ({ ...point, marketCondition: point.marketCondition === "new" ? "new" : "used" })) : []
     };
   } catch (error) {
     marketFeed = {
@@ -344,6 +382,14 @@ $("#category-filters").addEventListener("click", (event) => {
   render();
 });
 
+$("#condition-filters").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-condition]");
+  if (!button) return;
+  activeCondition = button.dataset.condition;
+  $("#condition-filters").querySelectorAll("button").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+  render();
+});
+
 document.querySelector(".range-switch").addEventListener("click", (event) => {
   const button = event.target.closest("[data-range]");
   if (!button) return;
@@ -377,3 +423,4 @@ localToday.setMinutes(localToday.getMinutes() - localToday.getTimezoneOffset());
 $("#observed-at").value = localToday.toISOString().slice(0, 10);
 render();
 loadMarketFeed();
+setInterval(loadMarketFeed, 60 * 60 * 1000);

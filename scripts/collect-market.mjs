@@ -1,16 +1,28 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const DATA_FILE = new URL("../data/market.json", import.meta.url);
-const MAX_HISTORY_DAYS = 365;
+const MAX_HISTORY_DAYS = 730;
 const SEARCHES = [
   { category: "ram", model: "32 Go DDR4", query: "32GB DDR4 desktop RAM kit" },
   { category: "ram", model: "32 Go DDR5", query: "32GB DDR5 desktop RAM kit" },
   { category: "motherboard", model: "B550 AM4 DDR4", query: "B550 AM4 motherboard" },
   { category: "motherboard", model: "B650 AM5 DDR5", query: "B650 AM5 motherboard" },
   { category: "gpu", model: "GeForce RTX 3060", query: "GeForce RTX 3060" },
+  { category: "gpu", model: "GeForce RTX 4060", query: "GeForce RTX 4060" },
+  { category: "gpu", model: "GeForce RTX 4070", query: "GeForce RTX 4070" },
+  { category: "gpu", model: "Radeon RX 6600", query: "Radeon RX 6600" },
   { category: "gpu", model: "Radeon RX 6700 XT", query: "Radeon RX 6700 XT" },
+  { category: "gpu", model: "Radeon RX 7800 XT", query: "Radeon RX 7800 XT" },
   { category: "cpu", model: "Ryzen 5 5600", query: "AMD Ryzen 5 5600" },
-  { category: "cpu", model: "Core i5-12400F", query: "Intel Core i5 12400F" }
+  { category: "cpu", model: "Ryzen 7 5700X3D", query: "AMD Ryzen 7 5700X3D" },
+  { category: "cpu", model: "Ryzen 5 7600", query: "AMD Ryzen 5 7600" },
+  { category: "cpu", model: "Ryzen 7 7800X3D", query: "AMD Ryzen 7 7800X3D" },
+  { category: "cpu", model: "Core i5-12400F", query: "Intel Core i5 12400F" },
+  { category: "cpu", model: "Core i5-14600KF", query: "Intel Core i5 14600KF" }
+];
+const CONDITIONS = [
+  { key: "used", ebayFilter: "USED", label: "Occasion" },
+  { key: "new", ebayFilter: "NEW", label: "Neuf" }
 ];
 
 const today = new Date().toISOString().slice(0, 10);
@@ -43,12 +55,11 @@ async function getAccessToken() {
   return body.access_token;
 }
 
-async function fetchListings(accessToken, search) {
+async function fetchListings(accessToken, search, condition) {
   const url = new URL("https://api.ebay.com/buy/browse/v1/item_summary/search");
   url.searchParams.set("q", search.query);
   url.searchParams.set("limit", "50");
-  url.searchParams.set("sort", "price");
-  url.searchParams.set("filter", "buyingOptions:{FIXED_PRICE},itemLocationCountry:FR,conditions:{USED}");
+  url.searchParams.set("filter", `buyingOptions:{FIXED_PRICE},itemLocationCountry:FR,conditions:{${condition.ebayFilter}}`);
   const response = await fetch(url, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -65,6 +76,7 @@ async function fetchListings(accessToken, search) {
       return {
         category: search.category,
         model: search.model,
+        marketCondition: condition.key,
         title: item.title,
         price: Number(item.price.value),
         shipping: shippingOption ? Number(shippingOption.shippingCost.value) : null,
@@ -81,38 +93,49 @@ function median(values) {
   return ordered.length % 2 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2;
 }
 
-const accessToken = await getAccessToken();
 const listings = [];
 const observations = [...(current.observations || [])];
 
-for (const search of SEARCHES) {
-  const results = await fetchListings(accessToken, search);
-  listings.push(...results);
-  const prices = results.map((item) => item.price);
-  if (prices.length) {
-    const prior = observations.find((point) =>
-      point.date === today && point.category === search.category && point.model === search.model
-    );
-    const point = {
-      date: today,
-      category: search.category,
-      model: search.model,
-      medianPrice: median(prices),
-      listingCount: prices.length
-    };
-    if (prior) Object.assign(prior, point);
-    else observations.push(point);
+try {
+  const accessToken = await getAccessToken();
+  for (const search of SEARCHES) {
+    for (const condition of CONDITIONS) {
+      const results = await fetchListings(accessToken, search, condition);
+      listings.push(...results);
+      const prices = results.map((item) => item.price);
+      if (prices.length) {
+        const prior = observations.find((point) =>
+          point.date === today && point.category === search.category &&
+          point.model === search.model && point.marketCondition === condition.key
+        );
+        const point = {
+          date: today,
+          category: search.category,
+          model: search.model,
+          marketCondition: condition.key,
+          medianPrice: median(prices),
+          listingCount: prices.length
+        };
+        if (prior) Object.assign(prior, point);
+        else observations.push(point);
+      }
+    }
   }
+
+  const cutoff = new Date(Date.now() - MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  current.status = "live";
+  current.message = "Relevé quotidien des annonces publiques neuves et d’occasion sur eBay France (API Browse officielle). Les courbes conservent jusqu’à deux ans de données collectées.";
+  current.updatedAt = new Date().toISOString();
+  current.listings = listings;
+  current.observations = observations
+    .filter((point) => point.date >= cutoff)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.category.localeCompare(b.category) || a.model.localeCompare(b.model));
+
+  await writeFile(DATA_FILE, `${JSON.stringify(current, null, 2)}\n`);
+  console.log(`Collected ${listings.length} current eBay listings and ${current.observations.length} daily observations.`);
+} catch (error) {
+  current.status = "error";
+  current.message = `Échec de la collecte eBay : ${error.message}. Les derniers relevés réussis sont conservés.`;
+  await writeFile(DATA_FILE, `${JSON.stringify(current, null, 2)}\n`);
+  throw error;
 }
-
-const cutoff = new Date(Date.now() - MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-current.status = "live";
-current.message = "Relevé quotidien des annonces d’occasion publiques sur eBay France (API Browse officielle).";
-current.updatedAt = new Date().toISOString();
-current.listings = listings;
-current.observations = observations
-  .filter((point) => point.date >= cutoff)
-  .sort((a, b) => a.date.localeCompare(b.date) || a.category.localeCompare(b.category) || a.model.localeCompare(b.model));
-
-await writeFile(DATA_FILE, `${JSON.stringify(current, null, 2)}\n`);
-console.log(`Collected ${listings.length} current eBay listings and ${current.observations.length} daily observations.`);
